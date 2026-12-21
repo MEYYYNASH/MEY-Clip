@@ -2,9 +2,9 @@ name: Android CI — Build & Test APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - "**"
   pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 concurrency:
@@ -25,6 +25,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -d "$ANDROID_HOME/cmdline-tools" ]; then
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+            if [ -n "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            fi
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

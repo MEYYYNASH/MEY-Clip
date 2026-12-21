@@ -3,8 +3,7 @@ name: Release APK & GitHub Release
 on:
   push:
     branches:
-      - main
-      - master
+      - "**"
     tags:
       - "v*"
   workflow_dispatch:
@@ -44,8 +43,8 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
             PRERELEASE="false"
           else
-            TAG="latest"
-            PRERELEASE="true"
+            TAG="v1.0.${{ github.run_number }}"
+            PRERELEASE="false"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
@@ -55,6 +54,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -d "$ANDROID_HOME/cmdline-tools" ]; then
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+            if [ -n "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            fi
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -128,11 +136,14 @@ jobs:
 
       - name: Publish GitHub Release with APK files
         uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: MEY Studio ${{ steps.version.outputs.tag }}
           prerelease: ${{ steps.version.outputs.prerelease == 'true' }}
+          make_latest: true
           generate_release_notes: true
           fail_on_unmatched_files: true
           body: |
