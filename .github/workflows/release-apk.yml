@@ -1,17 +1,20 @@
 name: Release APK & GitHub Release
 
 on:
+  release:
+    types: [published]
   push:
     branches:
       - "**"
     tags:
       - "v*"
+      - "[0-9]+.*"
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag (e.g. v1.0.0)"
+        description: "Release tag (e.g. 1.0.0 or v1.0.0)"
         required: true
-        default: "v1.0.0"
+        default: "1.0.0"
       prerelease:
         description: "Mark as pre-release"
         type: boolean
@@ -21,8 +24,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-apk-${{ github.ref }}
-  cancel-in-progress: true
+  group: release-apk-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   release-apk:
@@ -39,6 +42,9 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${{ github.event.inputs.tag_name }}"
             PRERELEASE="${{ github.event.inputs.prerelease }}"
+          elif [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+            PRERELEASE="${{ github.event.release.prerelease }}"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
             PRERELEASE="false"
@@ -134,7 +140,19 @@ jobs:
           path: release-assets/*
           retention-days: 90
 
+      - name: Upload APK assets to existing GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ steps.version.outputs.tag }}" \
+            release-assets/*.apk \
+            release-assets/*.aab \
+            release-assets/SHA256SUMS.txt \
+            --clobber
+
       - name: Publish GitHub Release with APK files
+        if: github.event_name != 'release'
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
