@@ -1,0 +1,6 @@
+{
+  "name": "MEY Studio",
+  "description": "Khmer 2D Animation, FFmpeg Video Cover, AI Voiceover, -14 LUFS Audio Mastering, and Gemini AI Story Studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
