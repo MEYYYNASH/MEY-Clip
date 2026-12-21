@@ -64,11 +64,22 @@ class SecurePrefsManager(context: Context) {
         prefs.edit().putString(KEY_OUTPUT_FOLDER_LABEL, label).apply()
     }
 
+    fun getGithubRepo(): String =
+        prefs.getString(KEY_GITHUB_REPO, DEFAULT_GITHUB_REPO)?.trim().orEmpty()
+            .ifEmpty { DEFAULT_GITHUB_REPO }
+
+    fun saveGithubRepo(repoSlug: String) {
+        val cleaned = repoSlug.trim().removePrefix("https://github.com/").trim('/')
+        prefs.edit().putString(KEY_GITHUB_REPO, cleaned.ifEmpty { DEFAULT_GITHUB_REPO }).apply()
+    }
+
     companion object {
         private const val TAG = "SecurePrefsManager"
         private const val PREFS_NAME = "mey_studio_secure_prefs"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"
         private const val KEY_OUTPUT_TREE_URI = "output_tree_uri"
         private const val KEY_OUTPUT_FOLDER_LABEL = "output_folder_label"
+        private const val KEY_GITHUB_REPO = "github_repo_slug"
+        const val DEFAULT_GITHUB_REPO = "MEYYYNASH/MEY-Clip"
     }
 }

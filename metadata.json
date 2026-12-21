@@ -1,6 +1,6 @@
 {
-  "name": "MEY Studio",
-  "description": "Khmer 2D Animation, FFmpeg Video Cover, AI Voiceover, -14 LUFS Audio Mastering, and Gemini AI Story Studio.",
+  "name": "MEY-CLIP",
+  "description": "MEY-CLIP Android Animation Studio: Offline 3D World + 2D Khmer Character Animation Engine, MediaCodec MP4 Renderer, -14 LUFS Audio Master, and GitHub Release Self-Updater.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

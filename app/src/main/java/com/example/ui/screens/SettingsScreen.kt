@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.AppUpdateUiState
+import com.example.ui.components.GitHubReleaseUpdaterCard
 import com.example.ui.components.MeyIcons
 import com.example.ui.components.MonochromePillButton
 import com.example.ui.components.SectionHeader
@@ -50,6 +52,7 @@ import com.example.viewmodel.SettingsState
 @Composable
 fun SettingsScreen(
     state: SettingsState,
+    updateState: AppUpdateUiState,
     viewModel: MeyStudioViewModel,
     onBack: () -> Unit
 ) {
@@ -79,10 +82,18 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        GitHubReleaseUpdaterCard(
+            state = updateState,
+            onRepoChange = viewModel::updateGithubRepo,
+            onCheckUpdates = viewModel::checkForAppUpdates,
+            onDownloadAndVerify = viewModel::downloadAndVerifyUpdate,
+            onInstallApk = viewModel::installVerifiedApk
+        )
+
         SmokedGlassCard(elevated = true) {
             SectionHeader(
-                title = "Encrypted GEMINI_API_KEY",
-                subtitle = "Stored locally via AndroidX EncryptedSharedPreferences (AES256-GCM)"
+                title = "Encrypted GEMINI_API_KEY (Optional)",
+                subtitle = "Animation engine runs 100% offline. Key is only for optional Story/Voice tabs."
             )
             Spacer(Modifier.height(12.dp))
 
@@ -197,15 +208,16 @@ fun SettingsScreen(
 
         SmokedGlassCard {
             SectionHeader(
-                title = "MEY Studio Runtime Stack",
-                subtitle = "Production engines bundled locally"
+                title = "MEY-CLIP v1.2.0 Runtime Stack",
+                subtitle = "Offline 3D+2D studio & GitHub Releases updater"
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "• FFmpegKit Full-GPL (libx264, aac, libfreetype, libharfbuzz, libass, ebur128)\n" +
-                    "• Media3 ExoPlayer live 9:16 Stage & Audio Waveform playback\n" +
-                    "• Khmer Fonts: Koulen & Noto Sans Khmer bundled locally\n" +
-                    "• Models: gemini-4-hydrogen, gemini-3.5-flash-lite, gemini-3.8-flash, gemini-nano-banana-2.1",
+                text = "• Native Offline Animation: Procedural 3D sets, 2D bean-head actors (0.34s pose blends), Hollywood cam3d moves\n" +
+                    "• Local Video Encoder: Android MediaCodec H.264 + MediaMuxer 1080x1920 @ 30fps\n" +
+                    "• FFmpegKit Full-GPL (-14 LUFS audio mastering & 4:5 FEED45 cover crop + SRT)\n" +
+                    "• Room Local DB: Offline animation project storage & duplication\n" +
+                    "• GitHub Releases Updater: SemVer checker + SHA-256 verification + Official Installer",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextDimmed
             )

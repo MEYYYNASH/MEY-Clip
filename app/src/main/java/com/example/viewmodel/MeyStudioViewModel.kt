@@ -7,14 +7,18 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.BundledSfxAsset
 import com.example.data.MediaStorageHelper
 import com.example.data.SecurePrefsManager
+import com.example.data.TimelineProject
+import com.example.data.db.AnimationProjectEntity
 import com.example.engine.FFmpegStudioEngine
 import com.example.engine.GeminiStudioService
 import com.example.engine.KhmerSceneRenderer
 import com.example.engine.SfxMixTrack
 import com.example.engine.VideoProbeInfo
 import com.example.engine.VillageScenePreset
+import com.example.ui.components.AppUpdateUiState
 import com.example.ui.components.LogLevel
 import com.example.ui.components.StudioLogEntry
+import com.example.ui.screens.AnimationStudioState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -153,7 +157,19 @@ class MeyStudioViewModel(application: Application) : AndroidViewModel(applicatio
     )
     val settingsState: StateFlow<SettingsState> = _settingsState.asStateFlow()
 
+    private val coordinator = MeyClipStudioCoordinator(
+        appContext = appContext,
+        scope = viewModelScope,
+        prefs = prefs,
+        ffmpeg = ffmpeg,
+        appendLog = ::appendLog
+    )
+
+    val animationState: StateFlow<AnimationStudioState> = coordinator.animationState
+    val updateState: StateFlow<AppUpdateUiState> = coordinator.updateState
+
     init {
+        coordinator.initialize()
         viewModelScope.launch {
             runCatching { MediaStorageHelper.ensureBundledResources(appContext) }
                 .onSuccess { (koulen, noto) ->
@@ -816,4 +832,21 @@ class MeyStudioViewModel(application: Application) : AndroidViewModel(applicatio
         _settingsState.update { it.copy(outputTreeUri = null, outputFolderLabel = def) }
         appendLog("STORAGE", "Reset output directory to $def", LogLevel.INFO)
     }
+
+    // --- MEY-CLIP OFFLINE STUDIO & UPDATER DELEGATES ---
+    fun selectAnimationProject(entity: AnimationProjectEntity) = coordinator.selectProject(entity)
+    fun createNewAnimationProject() = coordinator.createNewProject()
+    fun duplicateAnimationProject(id: String) = coordinator.duplicateProject(id)
+    fun deleteAnimationProject(id: String) = coordinator.deleteProject(id)
+    fun updateActiveAnimationProject(project: TimelineProject) = coordinator.updateActiveProject(project)
+    fun selectBeatIndex(index: Int) = coordinator.selectBeatIndex(index)
+    fun addTimelineBeat() = coordinator.addTimelineBeat()
+    fun renderMeyClipProject() = coordinator.renderMeyClipProject()
+    fun dismissRenderOverlay() = coordinator.dismissRenderOverlay()
+    fun exportMeyClipOutputs() = coordinator.exportMeyClipOutputs()
+
+    fun updateGithubRepo(slug: String) = coordinator.updateGithubRepo(slug)
+    fun checkForAppUpdates() = coordinator.checkForAppUpdates(silent = false)
+    fun downloadAndVerifyUpdate() = coordinator.downloadAndVerifyUpdate()
+    fun installVerifiedApk() = coordinator.installVerifiedApk()
 }

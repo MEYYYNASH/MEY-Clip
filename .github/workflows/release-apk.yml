@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag (e.g. 1.0.0 or v1.0.0)"
+        description: "Release tag (e.g. 1.2.0 or v1.2.0)"
         required: true
-        default: "1.0.0"
+        default: "1.2.0"
 
 permissions:
   contents: write
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   release-apk:
-    name: Build & Publish MEY Studio APK
+    name: Build & Publish MEY-CLIP APK
     runs-on: ubuntu-latest
 
     steps:
@@ -42,7 +42,7 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v1.0.${{ github.run_number }}"
+            TAG="1.2.0"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
@@ -104,7 +104,7 @@ jobs:
               -alias upload \
               -keypass "$CI_KEY_PASS" \
               -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=MEY Studio CI,O=MEY Studio,C=KH"
+              -dname "CN=MEY-CLIP CI,O=MEY-CLIP,C=KH"
             echo "STORE_PASSWORD=$CI_KEY_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$CI_KEY_PASS" >> "$GITHUB_ENV"
             echo "signed_with=ephemeral_ci_key" >> "$GITHUB_OUTPUT"
@@ -130,15 +130,15 @@ jobs:
             exit 1
           fi
 
-          cp "$RELEASE_APK" "release-assets/MEY-Studio-${TAG}-release.apk"
-          cp "$DEBUG_APK" "release-assets/MEY-Studio-${TAG}-debug.apk"
+          cp "$RELEASE_APK" "release-assets/MEY-CLIP-${TAG}-release.apk"
+          cp "$DEBUG_APK" "release-assets/MEY-CLIP-${TAG}-debug.apk"
           (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh release-assets
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: MEY-Studio-${{ steps.version.outputs.tag }}
+          name: MEY-CLIP-${{ steps.version.outputs.tag }}
           path: release-assets/*
           retention-days: 90
 
@@ -148,6 +148,11 @@ jobs:
         run: |
           TAG="${{ steps.version.outputs.tag }}"
           REPO="${{ github.repository }}"
+          NOTES_BODY=$(printf '%s\n' \
+            "MEY-CLIP ${TAG} (${{ steps.signing.outputs.signed_with }})" \
+            "- Offline 3D Stage + 2D Khmer Animation Engine" \
+            "- GitHub Releases Self-Updater with SHA-256 verification" \
+            "- Signed APK checksums included in SHA256SUMS.txt")
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               release-assets/*.apk \
@@ -160,7 +165,7 @@ jobs:
               release-assets/SHA256SUMS.txt \
               --repo "$REPO" \
               --target "${{ github.sha }}" \
-              --title "MEY Studio ${TAG}" \
-              --notes "MEY Studio ${TAG} (${{ steps.signing.outputs.signed_with }})" \
+              --title "MEY-CLIP ${TAG}" \
+              --notes "$NOTES_BODY" \
               --latest
           fi

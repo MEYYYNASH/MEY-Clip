@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "MEY Studio"
+rootProject.name = "MEY-CLIP"
 
 include(":app")

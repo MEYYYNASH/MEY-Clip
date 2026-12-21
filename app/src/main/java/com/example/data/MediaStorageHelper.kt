@@ -100,6 +100,7 @@ object MediaStorageHelper {
         AUDIO_WAV("audio/wav", "Music/MEY_Studio"),
         AUDIO_MP3("audio/mpeg", "Music/MEY_Studio"),
         IMAGE_PNG("image/png", "Pictures/MEY_Studio"),
+        IMAGE_JPG("image/jpeg", "Pictures/MEY-CLIP"),
         SUBTITLE_SRT("application/x-subrip", "Download/MEY_Studio")
     }
 
@@ -135,13 +136,13 @@ object MediaStorageHelper {
             val collection = when (kind) {
                 ExportKind.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                 ExportKind.AUDIO_WAV, ExportKind.AUDIO_MP3 -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                ExportKind.IMAGE_PNG -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                ExportKind.IMAGE_PNG, ExportKind.IMAGE_JPG -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                 ExportKind.SUBTITLE_SRT -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             }
             val relPath = when (kind) {
                 ExportKind.VIDEO -> "${Environment.DIRECTORY_MOVIES}/MEY_Studio"
                 ExportKind.AUDIO_WAV, ExportKind.AUDIO_MP3 -> "${Environment.DIRECTORY_MUSIC}/MEY_Studio"
-                ExportKind.IMAGE_PNG -> "${Environment.DIRECTORY_PICTURES}/MEY_Studio"
+                ExportKind.IMAGE_PNG, ExportKind.IMAGE_JPG -> "${Environment.DIRECTORY_PICTURES}/MEY_Studio"
                 ExportKind.SUBTITLE_SRT -> "${Environment.DIRECTORY_DOWNLOADS}/MEY_Studio"
             }
             val values = ContentValues().apply {

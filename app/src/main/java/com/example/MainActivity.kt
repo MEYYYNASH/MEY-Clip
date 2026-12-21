@@ -39,10 +39,16 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,8 +67,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.components.CollapsibleConsoleDrawer
+import com.example.ui.components.MEYClipProgressOverlay
 import com.example.ui.components.MeyIcons
 import com.example.ui.components.MeySparkleLogo
+import com.example.ui.screens.AnimationStudioScreen
 import com.example.ui.screens.AudioMasterScreen
 import com.example.ui.screens.CoverStageScreen
 import com.example.ui.screens.InspectorScreen
@@ -74,6 +82,7 @@ import com.example.ui.theme.ActivePillText
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.MeyStudioTheme
+import com.example.ui.theme.SignalReady
 import com.example.ui.theme.SmokedBase
 import com.example.ui.theme.SmokedDeep
 import com.example.ui.theme.SmokedElevated
@@ -97,7 +106,7 @@ private data class StudioTab(
 )
 
 private val studioTabs = listOf(
-    StudioTab(CoverStageRoute, "Cover", MeyIcons.CoverStage, "nav_cover"),
+    StudioTab(CoverStageRoute, "Studio", MeyIcons.CoverStage, "nav_studio"),
     StudioTab(VoiceStudioRoute, "Voice", MeyIcons.VoiceMic, "nav_voice"),
     StudioTab(AudioMasterRoute, "Audio", MeyIcons.AudioMaster, "nav_audio"),
     StudioTab(InspectorRoute, "Inspect", MeyIcons.Inspector, "nav_inspect"),
@@ -131,6 +140,10 @@ fun MeyStudioApp(viewModel: MeyStudioViewModel = viewModel()) {
     val inspectorState by viewModel.inspectorState.collectAsStateWithLifecycle()
     val storyState by viewModel.storyState.collectAsStateWithLifecycle()
     val settingsState by viewModel.settingsState.collectAsStateWithLifecycle()
+    val animationState by viewModel.animationState.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+
+    var studioSubMode by remember { mutableIntStateOf(0) }
 
     fun navigateToTab(route: Any) {
         navController.navigate(route) {
@@ -158,6 +171,7 @@ fun MeyStudioApp(viewModel: MeyStudioViewModel = viewModel()) {
             topBar = {
                 StudioTopHeader(
                     isSettingsActive = isSettingsActive,
+                    updateTagAvailable = updateState.releaseInfo?.takeIf { it.isUpdateAvailable }?.latestTag,
                     onSettingsClick = {
                         if (isSettingsActive) {
                             navController.popBackStack()
@@ -294,11 +308,66 @@ fun MeyStudioApp(viewModel: MeyStudioViewModel = viewModel()) {
                             }
                         ) {
                             composable<CoverStageRoute> {
-                                CoverStageScreen(
-                                    state = coverState,
-                                    viewModel = viewModel,
-                                    availableWidthDp = contentWidthDp
-                                )
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    SingleChoiceSegmentedButtonRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    ) {
+                                        SegmentedButton(
+                                            selected = studioSubMode == 0,
+                                            onClick = { studioSubMode = 0 },
+                                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                                            colors = SegmentedButtonDefaults.colors(
+                                                activeContainerColor = ActivePillBg,
+                                                activeContentColor = ActivePillText,
+                                                inactiveContainerColor = SmokedElevated,
+                                                inactiveContentColor = TextDimmed
+                                            ),
+                                            modifier = Modifier.testTag("studio_mode_3d_button")
+                                        ) {
+                                            Text("MEY-CLIP 3D+2D", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        SegmentedButton(
+                                            selected = studioSubMode == 1,
+                                            onClick = { studioSubMode = 1 },
+                                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                                            colors = SegmentedButtonDefaults.colors(
+                                                activeContainerColor = ActivePillBg,
+                                                activeContentColor = ActivePillText,
+                                                inactiveContainerColor = SmokedElevated,
+                                                inactiveContentColor = TextDimmed
+                                            ),
+                                            modifier = Modifier.testTag("studio_mode_cover_button")
+                                        ) {
+                                            Text("Cover & Merge", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        if (studioSubMode == 0) {
+                                            AnimationStudioScreen(
+                                                state = animationState,
+                                                availableWidthDp = contentWidthDp,
+                                                onSelectProject = viewModel::selectAnimationProject,
+                                                onNewProject = viewModel::createNewAnimationProject,
+                                                onDuplicateProject = viewModel::duplicateAnimationProject,
+                                                onDeleteProject = viewModel::deleteAnimationProject,
+                                                onUpdateProject = viewModel::updateActiveAnimationProject,
+                                                onSelectBeatIndex = viewModel::selectBeatIndex,
+                                                onAddBeat = viewModel::addTimelineBeat,
+                                                onRenderMp4 = viewModel::renderMeyClipProject,
+                                                onExportOutputs = viewModel::exportMeyClipOutputs
+                                            )
+                                        } else {
+                                            CoverStageScreen(
+                                                state = coverState,
+                                                viewModel = viewModel,
+                                                availableWidthDp = contentWidthDp
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             composable<VoiceStudioRoute> {
                                 VoiceStudioScreen(
@@ -320,7 +389,10 @@ fun MeyStudioApp(viewModel: MeyStudioViewModel = viewModel()) {
                                     state = inspectorState,
                                     viewModel = viewModel,
                                     availableWidthDp = contentWidthDp,
-                                    onSendFrameToCover = { navigateToTab(CoverStageRoute) }
+                                    onSendFrameToCover = {
+                                        studioSubMode = 1
+                                        navigateToTab(CoverStageRoute)
+                                    }
                                 )
                             }
                             composable<StoryStudioRoute> {
@@ -329,12 +401,16 @@ fun MeyStudioApp(viewModel: MeyStudioViewModel = viewModel()) {
                                     viewModel = viewModel,
                                     availableWidthDp = contentWidthDp,
                                     onSendToVoice = { navigateToTab(VoiceStudioRoute) },
-                                    onUseArtInCover = { navigateToTab(CoverStageRoute) }
+                                    onUseArtInCover = {
+                                        studioSubMode = 1
+                                        navigateToTab(CoverStageRoute)
+                                    }
                                 )
                             }
                             composable<SettingsRoute> {
                                 SettingsScreen(
                                     state = settingsState,
+                                    updateState = updateState,
                                     viewModel = viewModel,
                                     onBack = { navController.popBackStack() }
                                 )
@@ -355,12 +431,18 @@ fun MeyStudioApp(viewModel: MeyStudioViewModel = viewModel()) {
                 }
             }
         }
+
+        MEYClipProgressOverlay(
+            snapshot = animationState.renderSnapshot,
+            onDismissCompleted = viewModel::dismissRenderOverlay
+        )
     }
 }
 
 @Composable
 private fun StudioTopHeader(
     isSettingsActive: Boolean,
+    updateTagAvailable: String?,
     onSettingsClick: () -> Unit
 ) {
     Row(
@@ -378,35 +460,58 @@ private fun StudioTopHeader(
             MeySparkleLogo(size = 30.dp, tint = TextPrimary)
             Column {
                 Text(
-                    text = "MEY Studio",
+                    text = "MEY-CLIP",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = TextPrimary
                 )
                 Text(
-                    text = "KHMER 2D • FFMPEG • GEMINI",
+                    text = "OFFLINE 3D+2D • MEDIACODEC • FFMPEG",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextDimmed
                 )
             }
         }
 
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = if (isSettingsActive) ActivePillBg else GlassSurface,
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .border(1.dp, if (isSettingsActive) ActivePillBg else GlassBorder, RoundedCornerShape(50))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(
-                onClick = onSettingsClick,
-                modifier = Modifier.testTag("settings_nav_button")
+            if (updateTagAvailable != null && !isSettingsActive) {
+                Surface(
+                    onClick = onSettingsClick,
+                    shape = RoundedCornerShape(50),
+                    color = SignalReady.copy(alpha = 0.16f),
+                    modifier = Modifier
+                        .border(1.dp, SignalReady.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .testTag("header_update_badge")
+                ) {
+                    Text(
+                        text = "UPDATE $updateTagAvailable",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = SignalReady,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp)
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (isSettingsActive) ActivePillBg else GlassSurface,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .border(1.dp, if (isSettingsActive) ActivePillBg else GlassBorder, RoundedCornerShape(50))
             ) {
-                Icon(
-                    imageVector = MeyIcons.SettingsGear,
-                    contentDescription = "API Key & Studio Settings",
-                    tint = if (isSettingsActive) ActivePillText else TextPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
+                IconButton(
+                    onClick = onSettingsClick,
+                    modifier = Modifier.testTag("settings_nav_button")
+                ) {
+                    Icon(
+                        imageVector = MeyIcons.SettingsGear,
+                        contentDescription = "Updates & Studio Settings",
+                        tint = if (isSettingsActive) ActivePillText else TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
