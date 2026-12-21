@@ -309,6 +309,63 @@ class FFmpegStudioEngine(private val context: Context) {
     }
 
     /**
+     * Multi-beat SoundReal pipeline:
+     * Mixes optional voice track (1.0), looped ducked ambience bed (0.20 under speech / 0.36 without),
+     * and up to 8 beat-synced spot foley events delayed via FFmpeg adelay to exact beat timestamps,
+     * followed by EBU R128 -14 LUFS loudnorm.
+     */
+    suspend fun mixTimelineSoundReal(
+        voiceFile: File?,
+        ambienceFile: File,
+        spotEvents: List<Pair<File, Float>>,
+        targetDurationSec: Float,
+        outputFile: File,
+        onLog: (String) -> Unit
+    ): Result<File> {
+        val inputs = mutableListOf<String>()
+        val chains = mutableListOf<String>()
+        val labels = mutableListOf<String>()
+        var idx = 0
+
+        val hasVoice = voiceFile != null && voiceFile.exists() && voiceFile.length() > 0L
+        if (hasVoice) {
+            inputs += "-i \"${voiceFile!!.absolutePath}\""
+            chains += "[$idx:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:${String.format(Locale.US, "%.2f", targetDurationSec)},volume=1.0[a$idx]"
+            labels += "[a$idx]"
+            idx++
+        }
+
+        val ambVol = if (hasVoice) 0.20f else 0.36f
+        inputs += "-i \"${ambienceFile.absolutePath}\""
+        chains += "[$idx:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,aloop=loop=-1:size=2000000,atrim=0:${String.format(Locale.US, "%.2f", targetDurationSec)},volume=${String.format(Locale.US, "%.2f", ambVol)}[a$idx]"
+        labels += "[a$idx]"
+        idx++
+
+        spotEvents.take(8).forEach { (sfxFile, atSec) ->
+            if (sfxFile.exists() && atSec < targetDurationSec) {
+                val delayMs = (atSec * 1000f).toLong().coerceAtLeast(0L)
+                inputs += "-i \"${sfxFile.absolutePath}\""
+                chains += "[$idx:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=${delayMs}|${delayMs},volume=0.42[a$idx]"
+                labels += "[a$idx]"
+                idx++
+            }
+        }
+
+        val mixChain = if (labels.size == 1) {
+            "${labels[0]}loudnorm=I=-14:TP=-1.0:LRA=7[aout]"
+        } else {
+            "${labels.joinToString("")}amix=inputs=${labels.size}:duration=longest:dropout_transition=1,atrim=0:${String.format(Locale.US, "%.2f", targetDurationSec)},loudnorm=I=-14:TP=-1.0:LRA=7[aout]"
+        }
+        chains += mixChain
+
+        val cmd = "-y ${inputs.joinToString(" ")} -filter_complex \"${chains.joinToString(";")}\" -map \"[aout]\" -c:a pcm_s16le -ar 44100 -ac 2 \"${outputFile.absolutePath}\""
+        return when (val r = runFfmpeg(cmd, onLog)) {
+            is Result.Success -> Result.Success(outputFile)
+            is Result.Error -> r
+        }
+    }
+
+    /**
      * Run ffprobe + ebur128 loudness analysis on any local MP4/audio file.
      */
     suspend fun inspectMedia(

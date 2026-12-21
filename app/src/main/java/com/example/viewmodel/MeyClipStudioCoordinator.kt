@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.content.Context
+import android.net.Uri
 import com.example.BuildConfig
 import com.example.data.ActorActionPreset
 import com.example.data.CameraMoveType
@@ -14,8 +15,10 @@ import com.example.data.db.MeyClipDatabase
 import com.example.data.db.ProjectRepository
 import com.example.engine.FFmpegStudioEngine
 import com.example.engine.meyclip.AnimationRenderStage
+import com.example.engine.meyclip.AudioWaveformAnalyzer
 import com.example.engine.meyclip.MeyClipRenderPipeline
 import com.example.engine.meyclip.RenderProgressSnapshot
+import com.example.engine.meyclip.RenderQualityMode
 import com.example.ui.components.AppUpdateUiState
 import com.example.ui.components.LogLevel
 import com.example.ui.screens.AnimationStudioState
@@ -36,7 +39,7 @@ class MeyClipStudioCoordinator(
     private val appContext: Context,
     private val scope: CoroutineScope,
     private val prefs: SecurePrefsManager,
-    ffmpeg: FFmpegStudioEngine,
+    private val ffmpeg: FFmpegStudioEngine,
     private val appendLog: (String, String, LogLevel) -> Unit
 ) {
     private val database = MeyClipDatabase.getInstance(appContext)
@@ -192,7 +195,67 @@ class MeyClipStudioCoordinator(
         selectBeatIndex(updated.beats.lastIndex)
     }
 
-    fun renderMeyClipProject() {
+    fun attachVoiceAudioUri(uri: Uri) {
+        scope.launch {
+            _animationState.update { it.copy(statusMessage = "Analyzing voice waveform...", errorMessage = null) }
+            runCatching {
+                val file = MediaStorageHelper.copyUriToWorkFile(appContext, uri, "narration_voice", "wav")
+                val label = MediaStorageHelper.queryDisplayName(appContext, uri) ?: file.name
+                val analysis = AudioWaveformAnalyzer.analyzeAudio(appContext, file, ffmpeg)
+                Triple(file, label, analysis)
+            }.onSuccess { (file, label, analysis) ->
+                val cur = _animationState.value.activeProject
+                val syncedBeats = AudioWaveformAnalyzer.autoSyncBeatsToPeaks(
+                    beats = cur.beats,
+                    peaks = analysis.peaks,
+                    totalDurationSec = analysis.durationSec
+                )
+                val updated = cur.copy(
+                    customVoicePath = file.absolutePath,
+                    customVoiceLabel = label,
+                    waveformPeaks = analysis.peaks,
+                    beats = syncedBeats
+                )
+                updateActiveProject(updated)
+                _animationState.update {
+                    it.copy(statusMessage = "Synced ${syncedBeats.size} beats to $label (${String.format(Locale.US, "%.1fs", analysis.durationSec)})")
+                }
+                appendLog("VOICE_SYNC", "Loaded $label & synced ${syncedBeats.size} beats", LogLevel.SUCCESS)
+            }.onFailure { err ->
+                _animationState.update { it.copy(errorMessage = err.localizedMessage) }
+                appendLog("VOICE_SYNC", "Audio analyze failed: ${err.localizedMessage}", LogLevel.ERROR)
+            }
+        }
+    }
+
+    fun autoSyncBeatsToVoice() {
+        val cur = _animationState.value.activeProject
+        val peaks = cur.waveformPeaks
+        if (peaks.isEmpty()) {
+            _animationState.update { it.copy(errorMessage = "Import an audio track first to sync beats.") }
+            return
+        }
+        val voiceFile = cur.customVoicePath?.let(::File)?.takeIf { it.exists() }
+        scope.launch {
+            val dur = if (voiceFile != null) {
+                AudioWaveformAnalyzer.analyzeAudio(appContext, voiceFile, ffmpeg).durationSec
+            } else cur.totalDurationSec
+            val synced = AudioWaveformAnalyzer.autoSyncBeatsToPeaks(cur.beats, peaks, dur)
+            updateActiveProject(cur.copy(beats = synced))
+            _animationState.update {
+                it.copy(statusMessage = "Snapped ${synced.size} beat cuts to voice pauses")
+            }
+            appendLog("VOICE_SYNC", "Re-snapped beats to speech valleys", LogLevel.SUCCESS)
+        }
+    }
+
+    fun clearVoiceAudio() {
+        val cur = _animationState.value.activeProject
+        updateActiveProject(cur.copy(customVoicePath = null, customVoiceLabel = null, waveformPeaks = emptyList()))
+        _animationState.update { it.copy(statusMessage = "Cleared custom narration track") }
+    }
+
+    fun renderMeyClipProject(qualityMode: RenderQualityMode = RenderQualityMode.FINAL_1080P_FULL) {
         val st = _animationState.value
         val activeStage = st.renderSnapshot.stage
         if (activeStage == AnimationRenderStage.LOADING ||
@@ -201,16 +264,19 @@ class MeyClipStudioCoordinator(
         ) return
 
         val project = st.activeProject
+        val beatIdx = st.selectedBeatIndex
         scope.launch {
             repository.saveProject(project)
             _animationState.update {
                 it.copy(
                     errorMessage = null,
-                    statusMessage = "Starting MEY-CLIP 1080x1920 local encoder..."
+                    statusMessage = "Starting ${qualityMode.label} local encoder..."
                 )
             }
             val result = renderPipeline.renderProjectMp4AndThumbnail(
                 project = project,
+                qualityMode = qualityMode,
+                selectedBeatIndex = beatIdx,
                 onProgress = { snapshot ->
                     _animationState.update { it.copy(renderSnapshot = snapshot) }
                 },
@@ -231,7 +297,7 @@ class MeyClipStudioCoordinator(
                             totalFrames = it.renderSnapshot.totalFrames,
                             label = "Animation Completed!"
                         ),
-                        statusMessage = "Rendered 1080x1920 MP4 (${mp4.length() / 1024} KB) + 4:5 Cover + SRT"
+                        statusMessage = "Rendered ${qualityMode.label} (${mp4.length() / 1024} KB) + 4:5 Cover + SRT"
                     )
                 }
                 appendLog("MEY-CLIP", "Render complete: ${mp4.name}", LogLevel.SUCCESS)
@@ -287,7 +353,7 @@ class MeyClipStudioCoordinator(
         }
     }
 
-    // --- GITHUB RELEASES SELF-UPDATER & SHA-256 VERIFIER ---
+    // --- GITHUB RELEASES SELF-UPDATER, SHA-256 & SIGNING VERIFIER ---
     fun updateGithubRepo(repoSlug: String) {
         prefs.saveGithubRepo(repoSlug)
         _updateState.update {
@@ -296,6 +362,8 @@ class MeyClipStudioCoordinator(
                 verifiedApkFile = null,
                 shaVerified = null,
                 shaStatusMessage = null,
+                signingStatusMessage = null,
+                isSignatureCompatible = null,
                 errorMessage = null
             )
         }
@@ -318,6 +386,8 @@ class MeyClipStudioCoordinator(
                             verifiedSha256 = null,
                             shaVerified = null,
                             shaStatusMessage = null,
+                            signingStatusMessage = null,
+                            isSignatureCompatible = null,
                             errorMessage = null
                         )
                     }
@@ -362,6 +432,8 @@ class MeyClipStudioCoordinator(
                     verifiedApkFile = null,
                     shaVerified = null,
                     shaStatusMessage = "Downloading APK & computing SHA-256...",
+                    signingStatusMessage = null,
+                    isSignatureCompatible = null,
                     errorMessage = null
                 )
             }
@@ -388,6 +460,7 @@ class MeyClipStudioCoordinator(
                     } else {
                         "Downloaded SHA-256: $shortHash (no checksum file in release)"
                     }
+                    val compat = result.signingCompat
                     _updateState.update {
                         it.copy(
                             isDownloading = false,
@@ -396,10 +469,15 @@ class MeyClipStudioCoordinator(
                             verifiedSha256 = result.actualSha256,
                             shaVerified = true,
                             shaStatusMessage = msg,
-                            errorMessage = null
+                            signingStatusMessage = compat?.statusMessage,
+                            isSignatureCompatible = compat?.isCompatible,
+                            errorMessage = if (compat?.isCompatible == false) compat.statusMessage else null
                         )
                     }
                     appendLog("UPDATER", msg, LogLevel.SUCCESS)
+                    compat?.let {
+                        appendLog("UPDATER_CERT", it.statusMessage, if (it.isCompatible) LogLevel.SUCCESS else LogLevel.WARN)
+                    }
                 }
                 is DownloadIntegrityResult.IntegrityMismatch -> {
                     val msg = "SHA-256 MISMATCH! File deleted for security."
@@ -436,7 +514,7 @@ class MeyClipStudioCoordinator(
             }
             .onFailure { err ->
                 _updateState.update { it.copy(errorMessage = err.localizedMessage) }
-                appendLog("UPDATER", err.localizedMessage ?: "Installer requires permission", LogLevel.WARN)
+                appendLog("UPDATER", err.localizedMessage ?: "Installer blocked", LogLevel.WARN)
             }
     }
 }

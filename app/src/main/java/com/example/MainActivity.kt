@@ -356,7 +356,10 @@ fun MeyStudioApp(viewModel: MeyStudioViewModel = viewModel()) {
                                                 onUpdateProject = viewModel::updateActiveAnimationProject,
                                                 onSelectBeatIndex = viewModel::selectBeatIndex,
                                                 onAddBeat = viewModel::addTimelineBeat,
-                                                onRenderMp4 = viewModel::renderMeyClipProject,
+                                                onPickVoiceAudio = viewModel::attachVoiceAudioUri,
+                                                onAutoSyncBeats = viewModel::autoSyncBeatsToVoice,
+                                                onClearVoiceAudio = viewModel::clearVoiceAudio,
+                                                onRenderMp4 = { mode -> viewModel.renderMeyClipProject(mode) },
                                                 onExportOutputs = viewModel::exportMeyClipOutputs
                                             )
                                         } else {

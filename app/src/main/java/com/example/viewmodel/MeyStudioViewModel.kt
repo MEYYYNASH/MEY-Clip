@@ -841,7 +841,11 @@ class MeyStudioViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateActiveAnimationProject(project: TimelineProject) = coordinator.updateActiveProject(project)
     fun selectBeatIndex(index: Int) = coordinator.selectBeatIndex(index)
     fun addTimelineBeat() = coordinator.addTimelineBeat()
-    fun renderMeyClipProject() = coordinator.renderMeyClipProject()
+    fun attachVoiceAudioUri(uri: Uri) = coordinator.attachVoiceAudioUri(uri)
+    fun autoSyncBeatsToVoice() = coordinator.autoSyncBeatsToVoice()
+    fun clearVoiceAudio() = coordinator.clearVoiceAudio()
+    fun renderMeyClipProject(qualityMode: com.example.engine.meyclip.RenderQualityMode = com.example.engine.meyclip.RenderQualityMode.FINAL_1080P_FULL) =
+        coordinator.renderMeyClipProject(qualityMode)
     fun dismissRenderOverlay() = coordinator.dismissRenderOverlay()
     fun exportMeyClipOutputs() = coordinator.exportMeyClipOutputs()
 

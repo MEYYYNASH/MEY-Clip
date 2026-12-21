@@ -2,6 +2,10 @@ package com.example.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,13 +39,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -54,12 +59,14 @@ import com.example.R
 import com.example.data.ActorActionPreset
 import com.example.data.CameraMoveType
 import com.example.data.ExpressionPreset
+import com.example.data.MediaStorageHelper
 import com.example.data.MoodPreset
 import com.example.data.OutfitPreset
 import com.example.data.TimelineProject
 import com.example.data.World3DPreset
 import com.example.data.db.AnimationProjectEntity
 import com.example.engine.meyclip.RenderProgressSnapshot
+import com.example.engine.meyclip.RenderQualityMode
 import com.example.engine.meyclip.World3D
 import com.example.ui.components.MeyIcons
 import com.example.ui.components.MonochromePillButton
@@ -106,11 +113,21 @@ fun AnimationStudioScreen(
     onUpdateProject: (TimelineProject) -> Unit,
     onSelectBeatIndex: (Int) -> Unit,
     onAddBeat: () -> Unit,
-    onRenderMp4: () -> Unit,
+    onPickVoiceAudio: (Uri) -> Unit,
+    onAutoSyncBeats: () -> Unit,
+    onClearVoiceAudio: () -> Unit,
+    onRenderMp4: (RenderQualityMode) -> Unit,
     onExportOutputs: () -> Unit
 ) {
     var previewTimeSec by remember(state.activeProject.id) { mutableFloatStateOf(0.6f) }
     var isPlayingStage by remember { mutableStateOf(true) }
+    var selectedQuality by remember { mutableStateOf(RenderQualityMode.FINAL_1080P_FULL) }
+
+    val voicePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) onPickVoiceAudio(uri)
+    }
 
     LaunchedEffect(isPlayingStage, state.activeProject.totalDurationSec, state.renderedMp4File) {
         while (isPlayingStage && state.renderedMp4File == null) {
@@ -139,9 +156,11 @@ fun AnimationStudioScreen(
                     state = state,
                     previewTimeSec = previewTimeSec,
                     isPlaying = isPlayingStage,
+                    selectedQuality = selectedQuality,
+                    onSelectQuality = { selectedQuality = it },
                     onScrub = { previewTimeSec = it },
                     onTogglePlay = { isPlayingStage = !isPlayingStage },
-                    onRenderMp4 = onRenderMp4,
+                    onRenderMp4 = { onRenderMp4(selectedQuality) },
                     onExportOutputs = onExportOutputs
                 )
             }
@@ -151,6 +170,13 @@ fun AnimationStudioScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                VoiceWaveformSyncCard(
+                    project = state.activeProject,
+                    previewTimeSec = previewTimeSec,
+                    onPickAudio = { voicePicker.launch("audio/*") },
+                    onAutoSync = onAutoSyncBeats,
+                    onClearAudio = onClearVoiceAudio
+                )
                 ProjectDatabaseCard(state, onSelectProject, onNewProject, onDuplicateProject, onDeleteProject)
                 WorldAndCharacterCard(state.activeProject, onUpdateProject)
             }
@@ -189,10 +215,19 @@ fun AnimationStudioScreen(
                     state = state,
                     previewTimeSec = previewTimeSec,
                     isPlaying = isPlayingStage,
+                    selectedQuality = selectedQuality,
+                    onSelectQuality = { selectedQuality = it },
                     onScrub = { previewTimeSec = it },
                     onTogglePlay = { isPlayingStage = !isPlayingStage },
-                    onRenderMp4 = onRenderMp4,
+                    onRenderMp4 = { onRenderMp4(selectedQuality) },
                     onExportOutputs = onExportOutputs
+                )
+                VoiceWaveformSyncCard(
+                    project = state.activeProject,
+                    previewTimeSec = previewTimeSec,
+                    onPickAudio = { voicePicker.launch("audio/*") },
+                    onAutoSync = onAutoSyncBeats,
+                    onClearAudio = onClearVoiceAudio
                 )
                 ProjectDatabaseCard(state, onSelectProject, onNewProject, onDuplicateProject, onDeleteProject)
             }
@@ -227,10 +262,19 @@ fun AnimationStudioScreen(
                 state = state,
                 previewTimeSec = previewTimeSec,
                 isPlaying = isPlayingStage,
+                selectedQuality = selectedQuality,
+                onSelectQuality = { selectedQuality = it },
                 onScrub = { previewTimeSec = it },
                 onTogglePlay = { isPlayingStage = !isPlayingStage },
-                onRenderMp4 = onRenderMp4,
+                onRenderMp4 = { onRenderMp4(selectedQuality) },
                 onExportOutputs = onExportOutputs
+            )
+            VoiceWaveformSyncCard(
+                project = state.activeProject,
+                previewTimeSec = previewTimeSec,
+                onPickAudio = { voicePicker.launch("audio/*") },
+                onAutoSync = onAutoSyncBeats,
+                onClearAudio = onClearVoiceAudio
             )
             WorldAndCharacterCard(state.activeProject, onUpdateProject)
             TimelineBeatsEditorCard(
@@ -249,11 +293,14 @@ fun AnimationStudioScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StudioViewportCard(
     state: AnimationStudioState,
     previewTimeSec: Float,
     isPlaying: Boolean,
+    selectedQuality: RenderQualityMode,
+    onSelectQuality: (RenderQualityMode) -> Unit,
     onScrub: (Float) -> Unit,
     onTogglePlay: () -> Unit,
     onRenderMp4: () -> Unit,
@@ -343,9 +390,23 @@ private fun StudioViewportCard(
             )
         }
 
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RenderQualityMode.entries.forEach { mode ->
+                SmokedChip(
+                    label = mode.label,
+                    selected = selectedQuality == mode,
+                    onClick = { onSelectQuality(mode) }
+                )
+            }
+        }
+
         Spacer(Modifier.height(10.dp))
         MonochromePillButton(
-            text = "Render 1080x1920 MP4 + 4:5 Cover",
+            text = "Render ${selectedQuality.label}",
             icon = MeyIcons.CoverStage,
             onClick = onRenderMp4,
             modifier = Modifier.fillMaxWidth(),
@@ -632,6 +693,111 @@ private fun TimelineBeatsEditorCard(
                     )
                 }
             }
+
+            Spacer(Modifier.height(10.dp))
+            Text("Beat Spot Foley SFX (SoundReal adelay)", style = MaterialTheme.typography.labelMedium, color = TextDimmed)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MediaStorageHelper.bundledSfxList.forEach { sfx ->
+                    SmokedChip(
+                        label = sfx.title,
+                        selected = beat.sfxId == sfx.id,
+                        onClick = { patchBeat { it.copy(sfxId = sfx.id) } }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceWaveformSyncCard(
+    project: TimelineProject,
+    previewTimeSec: Float,
+    onPickAudio: () -> Unit,
+    onAutoSync: () -> Unit,
+    onClearAudio: () -> Unit
+) {
+    SmokedGlassCard {
+        SectionHeader(
+            title = "Offline Voice Track & Beat Sync",
+            subtitle = project.customVoiceLabel ?: "Optional .wav/.mp3 narration (auto-snaps beats & ducks ambience)"
+        )
+        Spacer(Modifier.height(10.dp))
+
+        if (project.waveformPeaks.isNotEmpty()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SmokedBase)
+                    .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                val peaks = project.waveformPeaks
+                val barW = (size.width / peaks.size.toFloat()) * 0.68f
+                val step = size.width / peaks.size.toFloat()
+                val playRatio = (previewTimeSec / project.totalDurationSec).coerceIn(0f, 1f)
+                peaks.forEachIndexed { i, amp ->
+                    val x = i * step
+                    val h = (amp * size.height).coerceAtLeast(4f)
+                    val top = (size.height - h) * 0.5f
+                    val barRatio = i.toFloat() / peaks.size.toFloat()
+                    drawRect(
+                        color = if (barRatio <= playRatio) SignalReady else ActivePillBg.copy(alpha = 0.45f),
+                        topLeft = Offset(x, top),
+                        size = Size(barW, h)
+                    )
+                }
+                // Beat cut markers
+                project.beats.dropLast(1).forEach { b ->
+                    val cx = (b.endSec / project.totalDurationSec).coerceIn(0f, 1f) * size.width
+                    drawLine(
+                        color = ActivePillBg,
+                        start = Offset(cx, 0f),
+                        end = Offset(cx, size.height),
+                        strokeWidth = 2f
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MonochromePillButton(
+                text = if (project.customVoicePath != null) "Replace Voice" else "Import Voice (.wav/.mp3)",
+                icon = MeyIcons.VoiceMic,
+                onClick = onPickAudio,
+                modifier = Modifier.weight(1f),
+                testTag = "import_studio_voice_button"
+            )
+            if (project.waveformPeaks.isNotEmpty()) {
+                MonochromePillButton(
+                    text = "Snap Beats",
+                    icon = MeyIcons.AudioMaster,
+                    secondary = true,
+                    onClick = onAutoSync,
+                    modifier = Modifier.weight(0.7f),
+                    testTag = "snap_beats_voice_button"
+                )
+            }
+        }
+        if (project.customVoicePath != null) {
+            Spacer(Modifier.height(6.dp))
+            MonochromePillButton(
+                text = "Remove Custom Narration",
+                icon = MeyIcons.Trash,
+                secondary = true,
+                onClick = onClearAudio,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

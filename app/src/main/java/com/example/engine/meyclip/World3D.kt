@@ -31,7 +31,20 @@ data class RenderSceneSample(
 
 object World3D {
 
-    fun sampleTimelineAt(project: TimelineProject, tSec: Float): RenderSceneSample {
+    fun heroPropPositionFor(preset: World3DPreset): Vec3 = when (preset) {
+        World3DPreset.KHMER_STILT_VILLAGE -> Vec3(1.15f, 0.55f, -1.2f)
+        World3DPreset.RICE_PADDY_MORNING -> Vec3(-2.5f, 2.2f, -4.8f)
+        World3DPreset.SCIENCE_LAB -> Vec3(-1.4f, 1.0f, -1.9f)
+        World3DPreset.CAMBODIAN_STREET -> Vec3(-2.4f, 1.6f, -4.0f)
+        World3DPreset.ANGKOR_TEMPLE -> Vec3(0f, 2.8f, -7.2f)
+    }
+
+    fun sampleTimelineAt(
+        project: TimelineProject,
+        tSec: Float,
+        viewportW: Float = 1080f,
+        viewportH: Float = 1920f
+    ): RenderSceneSample {
         val beats = project.beats.ifEmpty { TimelineProject.defaultMoonExplainerBeats() }
         val beatIdx = beats.indexOfFirst { tSec >= it.startSec && tSec <= it.endSec }
             .let { if (it >= 0) it else beats.lastIndex }
@@ -39,22 +52,50 @@ object World3D {
         val beatDur = (beat.endSec - beat.startSec).coerceAtLeast(0.25f)
         val beatProgress = ((tSec - beat.startSec) / beatDur).coerceIn(0f, 1f)
 
-        val targetPose = CharacterActions.poseFor(beat.heroAction, beat.heroExpression, tSec, seed = 1)
-        val elapsedInBeat = (tSec - beat.startSec).coerceAtLeast(0f)
-        val finalPose = if (beatIdx > 0 && elapsedInBeat < 0.34f) {
-            val prevBeat = beats[beatIdx - 1]
-            val prevPose = CharacterActions.poseFor(prevBeat.heroAction, prevBeat.heroExpression, tSec, seed = 1)
-            CharacterActions.blendPoses(prevPose, targetPose, elapsedInBeat / 0.34f)
-        } else {
-            targetPose
-        }
-
         val heroX = if (beat.heroAction == ActorActionPreset.WALK || beat.heroAction == ActorActionPreset.RUN) {
             sin(tSec * 0.85f) * 0.85f
         } else 0f
         val heroFeet = Vec3(heroX, 0f, 0f)
         val camera = CameraEngine.evaluateCamera(beat.cameraMove, heroFeet, beatProgress, tSec)
         val mood = MotionEngine.moodAt(project.moodPreset, (tSec / project.totalDurationSec).coerceIn(0f, 1f))
+
+        // Project real 3D hero prop -> 2D screen target (useProject() parity)
+        val propProj = CameraEngine.projectPoint(heroPropPositionFor(project.worldPreset), camera, viewportW, viewportH)
+        val headProj = CameraEngine.projectPoint(Vec3(heroX, 1.45f, 0f), camera, viewportW, viewportH)
+
+        fun applyPropTarget(raw: ActorPoseState, action: ActorActionPreset): ActorPoseState {
+            if (propProj == null || headProj == null) return raw
+            val dx = (propProj.screenX - headProj.screenX) / (viewportW * 0.35f)
+            val dy = (propProj.screenY - headProj.screenY) / (viewportH * 0.30f)
+            val enforcedGazeX = dx.coerceIn(-0.65f, 0.65f).let {
+                if (abs(it) < 0.16f) (if (it >= 0f) 0.24f else -0.24f) else it
+            }
+            val aimedArmR = if (action == ActorActionPreset.POINT) {
+                val deg = (kotlin.math.atan2((propProj.screenY - headProj.screenY).toDouble(), (propProj.screenX - headProj.screenX).toDouble()) * 180.0 / PI).toFloat()
+                (deg - 90f).coerceIn(-145f, -55f)
+            } else raw.armRAngle
+            return raw.copy(
+                gazeOffsetX = enforcedGazeX,
+                gazeOffsetY = dy.coerceIn(-0.45f, 0.35f),
+                armRAngle = aimedArmR
+            )
+        }
+
+        val targetPose = applyPropTarget(
+            CharacterActions.poseFor(beat.heroAction, beat.heroExpression, tSec, seed = 1),
+            beat.heroAction
+        )
+        val elapsedInBeat = (tSec - beat.startSec).coerceAtLeast(0f)
+        val finalPose = if (beatIdx > 0 && elapsedInBeat < 0.34f) {
+            val prevBeat = beats[beatIdx - 1]
+            val prevPose = applyPropTarget(
+                CharacterActions.poseFor(prevBeat.heroAction, prevBeat.heroExpression, tSec, seed = 1),
+                prevBeat.heroAction
+            )
+            CharacterActions.blendPoses(prevPose, targetPose, elapsedInBeat / 0.34f)
+        } else {
+            targetPose
+        }
 
         return RenderSceneSample(
             beatIndex = beatIdx,
@@ -75,7 +116,7 @@ object World3D {
         khmerTypeface: Typeface,
         koulenTypeface: Typeface
     ) {
-        val sample = sampleTimelineAt(project, tSec)
+        val sample = sampleTimelineAt(project, tSec, width, height)
         val cam = sample.camera
         val mood = sample.mood
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -594,11 +635,12 @@ object World3D {
 
         // Word-by-word Koulen Khmer Subtitles at y = 1380 / 1920 with thick rounded ink outline (NEVER CSS spike)
         if (project.enableWordSubtitles && beat.khmerText.isNotBlank()) {
-            val words = beat.khmerText.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val words = KhmerWordSegmenter.segmentWords(beat.khmerText)
             if (words.isNotEmpty()) {
                 val wordIdx = (sample.beatProgress * words.size).toInt().coerceIn(0, words.lastIndex)
                 val activeWord = words[wordIdx]
-                val isKey = beat.keyWordHighlight.isNotBlank() && activeWord.contains(beat.keyWordHighlight)
+                val isKey = beat.keyWordHighlight.isNotBlank() &&
+                    (activeWord.contains(beat.keyWordHighlight) || beat.keyWordHighlight.contains(activeWord))
 
                 val subY = height * (1380f / 1920f)
                 paint.typeface = if (project.useKoulenFont) koulenTypeface else khmerTypeface

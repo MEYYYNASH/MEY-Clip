@@ -122,11 +122,14 @@ data class TimelineProject(
     val enableForegroundLeaves: Boolean = true,
     val enableWordSubtitles: Boolean = true,
     val useKoulenFont: Boolean = true,
+    val customVoicePath: String? = null,
+    val customVoiceLabel: String? = null,
+    val waveformPeaks: List<Float> = emptyList(),
     val hero: CharacterSpec = CharacterSpec(),
     val beats: List<ScriptBeatLine> = defaultMoonExplainerBeats()
 ) {
     val totalDurationSec: Float
-        get() = (beats.maxOfOrNull { it.endSec } ?: 12f).coerceIn(6f, 90f)
+        get() = (beats.maxOfOrNull { it.endSec } ?: 12f).coerceIn(3f, 90f)
 
     companion object {
         fun defaultMoonExplainerBeats(): List<ScriptBeatLine> = listOf(

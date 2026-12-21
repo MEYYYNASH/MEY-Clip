@@ -208,16 +208,16 @@ fun SettingsScreen(
 
         SmokedGlassCard {
             SectionHeader(
-                title = "MEY-CLIP v1.2.0 Runtime Stack",
+                title = "MEY-CLIP v1.3.0 Runtime Stack",
                 subtitle = "Offline 3D+2D studio & GitHub Releases updater"
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "• Native Offline Animation: Procedural 3D sets, 2D bean-head actors (0.34s pose blends), Hollywood cam3d moves\n" +
-                    "• Local Video Encoder: Android MediaCodec H.264 + MediaMuxer 1080x1920 @ 30fps\n" +
-                    "• FFmpegKit Full-GPL (-14 LUFS audio mastering & 4:5 FEED45 cover crop + SRT)\n" +
+                text = "• Native Offline Animation: ICU Khmer word segmentation, 3D prop gaze/IK tracking, 0.34s pose blends & cam3d\n" +
+                    "• Local Video Encoder: 540p fast shot preview & 1080x1920 @ 30fps MediaCodec H.264 + MediaMuxer\n" +
+                    "• SoundReal FFmpegKit: Waveform beat-sync, voice ducking, multi-beat adelay foley & -14 LUFS\n" +
                     "• Room Local DB: Offline animation project storage & duplication\n" +
-                    "• GitHub Releases Updater: SemVer checker + SHA-256 verification + Official Installer",
+                    "• GitHub Releases Updater: SemVer + SHA-256 + APK signing certificate verifier",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextDimmed
             )

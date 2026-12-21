@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.TimelineProject
 import com.example.data.db.MeyClipDatabase
 import com.example.data.db.ProjectRepository
+import com.example.engine.meyclip.KhmerWordSegmenter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -21,11 +22,18 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
     @Test
-    fun `app brand and version match MEY-CLIP 1_2_0`() {
+    fun `app brand and version match MEY-CLIP 1_3_0`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
         assertEquals("MEY-CLIP", appName)
-        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
+        assertEquals("1.3.0", BuildConfig.VERSION_NAME)
+    }
+
+    @Test
+    fun `offline icu khmer segmenter splits unspaced khmer sentences into words`() {
+        val words = KhmerWordSegmenter.segmentWords("តើអ្នកធ្លាប់គិតទេ? ផែនដីវិលជុំវិញព្រះអាទិត្យ។")
+        assertTrue("Expected segmented Khmer words >= 4, got ${words.size}", words.size >= 4)
+        assertTrue(words.all { it.isNotBlank() })
     }
 
     @Test

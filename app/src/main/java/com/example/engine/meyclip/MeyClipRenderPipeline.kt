@@ -42,49 +42,76 @@ data class RenderProgressSnapshot(
     val label: String = ""
 )
 
+enum class RenderQualityMode(
+    val label: String,
+    val width: Int,
+    val height: Int,
+    val bitrate: Int
+) {
+    DRAFT_540P_SHOT("Fast 540p Shot", 540, 960, 2_200_000),
+    DRAFT_540P_FULL("540p Full Draft", 540, 960, 2_600_000),
+    FINAL_1080P_FULL("1080x1920 Final", 1080, 1920, 6_000_000)
+}
+
 class MeyClipRenderPipeline(
     private val context: Context,
     private val ffmpeg: FFmpegStudioEngine
 ) {
 
     /**
-     * Hardware MediaCodec + MediaMuxer local MP4 renderer (1080x1920 @ 30fps, H.264)
-     * followed by FFmpegKit -14 LUFS audio mixing & .srt subtitle output. Zero AI required.
+     * Hardware MediaCodec + MediaMuxer local MP4 renderer (1080x1920 or 540x960 @ 30fps, H.264)
+     * followed by FFmpegKit SoundReal -14 LUFS voice + ducked ambience + per-beat foley & .srt output.
      */
     suspend fun renderProjectMp4AndThumbnail(
         project: TimelineProject,
+        qualityMode: RenderQualityMode = RenderQualityMode.FINAL_1080P_FULL,
+        selectedBeatIndex: Int = 0,
         onProgress: (RenderProgressSnapshot) -> Unit,
         onLog: (String) -> Unit
     ): Result<Triple<File, File, File>> = withContext(Dispatchers.Default) {
         runCatching {
-            val width = 1080
-            val height = 1920
+            val width = qualityMode.width
+            val height = qualityMode.height
             val fps = 30
-            val durationSec = project.totalDurationSec
-            val totalFrames = (durationSec * fps).toInt().coerceIn(60, 2700)
 
-            onProgress(RenderProgressSnapshot(AnimationRenderStage.LOADING, 0.04f, 0, totalFrames, "Initializing Animation Engine..."))
+            val rangeStartSec: Float
+            val rangeEndSec: Float
+            if (qualityMode == RenderQualityMode.DRAFT_540P_SHOT && project.beats.isNotEmpty()) {
+                val beat = project.beats[selectedBeatIndex.coerceIn(0, project.beats.lastIndex)]
+                rangeStartSec = beat.startSec
+                rangeEndSec = beat.endSec.coerceAtLeast(beat.startSec + 1.0f)
+            } else {
+                rangeStartSec = 0f
+                rangeEndSec = project.totalDurationSec
+            }
+
+            val durationSec = (rangeEndSec - rangeStartSec).coerceAtLeast(1.0f)
+            val totalFrames = (durationSec * fps).toInt().coerceIn(30, 2700)
+
+            onProgress(RenderProgressSnapshot(AnimationRenderStage.LOADING, 0.04f, 0, totalFrames, "Initializing ${qualityMode.label}..."))
             val khmerTf = ResourcesCompat.getFont(context, R.font.noto_sans_khmer) ?: Typeface.DEFAULT_BOLD
             val koulenTf = ResourcesCompat.getFont(context, R.font.koulen) ?: khmerTf
 
-            onProgress(RenderProgressSnapshot(AnimationRenderStage.SKETCHING, 0.14f, 0, totalFrames, "Sketching... 35%"))
+            onProgress(RenderProgressSnapshot(AnimationRenderStage.SKETCHING, 0.14f, 0, totalFrames, "Sketching 3D+2D Stage..."))
             val rendersDir = File(context.filesDir, "mey_clip_renders").apply { mkdirs() }
             val silentVideoFile = File(rendersDir, "${project.slug}_video_${System.currentTimeMillis()}.mp4")
             val masteredAudioFile = File(rendersDir, "${project.slug}_audio_${System.currentTimeMillis()}.wav")
-            val finalMp4File = File(rendersDir, "${project.slug}_1080x1920_${System.currentTimeMillis()}.mp4")
+            val tagMode = if (width == 540) "540p" else "1080x1920"
+            val finalMp4File = File(rendersDir, "${project.slug}_${tagMode}_${System.currentTimeMillis()}.mp4")
             val thumbFile = File(rendersDir, "${project.slug}_thumb_${System.currentTimeMillis()}.jpg")
             val thumbFeed4x5 = File(rendersDir, "${project.slug}_thumb4x5_${System.currentTimeMillis()}.jpg")
             val srtFile = File(rendersDir, "${project.slug}.srt")
 
-            onLog("MediaCodec H.264 encoding ${width}x${height} @ ${fps}fps ($totalFrames frames)")
+            onLog("MediaCodec H.264 encoding ${width}x${height} @ ${fps}fps ($totalFrames frames, ${rangeStartSec}s..${rangeEndSec}s)")
             encodeFramesWithMediaCodec(
                 outputMp4 = silentVideoFile,
                 width = width,
                 height = height,
                 fps = fps,
+                bitrate = qualityMode.bitrate,
                 totalFrames = totalFrames
             ) { frameIdx, canvas ->
-                val tSec = frameIdx.toFloat() / fps.toFloat()
+                val tSec = rangeStartSec + (frameIdx.toFloat() / fps.toFloat())
                 World3D.renderStage3DFrame(
                     canvas = canvas,
                     width = width.toFloat(),
@@ -104,26 +131,34 @@ class MeyClipRenderPipeline(
                             progress = overall,
                             currentFrame = frameIdx + 1,
                             totalFrames = totalFrames,
-                            label = "Rendering Frames... $pct%"
+                            label = "Rendering ${qualityMode.label}... $pct%"
                         )
                     )
                 }
             }
 
-            // Audio Mixing (-14 LUFS loudnorm using bundled Mixkit/Khmer ambience + impact SFX)
-            onProgress(RenderProgressSnapshot(AnimationRenderStage.PROCESSING, 0.86f, totalFrames, totalFrames, "Normalizing -14 LUFS Audio..."))
+            // SoundReal Multi-Beat Audio Mixing (-14 LUFS loudnorm)
+            onProgress(RenderProgressSnapshot(AnimationRenderStage.PROCESSING, 0.86f, totalFrames, totalFrames, "Mixing Voice + Foley (-14 LUFS)..."))
             val ambFile = withContext(Dispatchers.IO) { MediaStorageHelper.getSfxFile(context, "khmer_night_ambience.wav") }
-            val firstImpactSfx = project.beats.firstOrNull { it.sfxId.contains("thunder") || it.sfxId.contains("gong") }?.sfxId
-            val impactAsset = MediaStorageHelper.bundledSfxList.firstOrNull { it.id == firstImpactSfx }
-            val impFile = impactAsset?.let { withContext(Dispatchers.IO) { MediaStorageHelper.getSfxFile(context, it.assetName) } }
+            val voiceFile = project.customVoicePath?.let(::File)?.takeIf { it.exists() && rangeStartSec == 0f }
 
-            val audioRes = ffmpeg.masterAudioMix(
-                voiceTrack = null,
-                ambienceTrack = SfxMixTrack(ambFile, 0.48f, loop = true),
-                impactTrack = impFile?.let { SfxMixTrack(it, 0.72f, loop = false) },
+            val spotEvents = withContext(Dispatchers.IO) {
+                project.beats.mapNotNull { beat ->
+                    if (beat.startSec in rangeStartSec..rangeEndSec) {
+                        val asset = MediaStorageHelper.bundledSfxList.firstOrNull { it.id == beat.sfxId }
+                        asset?.let {
+                            MediaStorageHelper.getSfxFile(context, it.assetName) to (beat.startSec - rangeStartSec)
+                        }
+                    } else null
+                }
+            }
+
+            val audioRes = ffmpeg.mixTimelineSoundReal(
+                voiceFile = voiceFile,
+                ambienceFile = ambFile,
+                spotEvents = spotEvents,
                 targetDurationSec = durationSec,
                 outputFile = masteredAudioFile,
-                exportMp3 = false,
                 onLog = onLog
             )
 
@@ -160,12 +195,13 @@ class MeyClipRenderPipeline(
         width: Int,
         height: Int,
         fps: Int,
+        bitrate: Int,
         totalFrames: Int,
         drawFrame: (Int, Canvas) -> Unit
     ) {
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }

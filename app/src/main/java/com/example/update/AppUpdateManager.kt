@@ -2,6 +2,7 @@ package com.example.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -56,8 +57,20 @@ data class ReleaseUpdateInfo(
     val isUpdateAvailable: Boolean
 )
 
+data class SigningCompatibilityResult(
+    val isCompatible: Boolean,
+    val installedCertSha256: String?,
+    val apkCertSha256: String?,
+    val statusMessage: String
+)
+
 sealed class DownloadIntegrityResult {
-    data class Verified(val file: File, val actualSha256: String, val expectedSha256: String?) : DownloadIntegrityResult()
+    data class Verified(
+        val file: File,
+        val actualSha256: String,
+        val expectedSha256: String?,
+        val signingCompat: SigningCompatibilityResult? = null
+    ) : DownloadIntegrityResult()
     data class IntegrityMismatch(val expectedSha256: String, val actualSha256: String) : DownloadIntegrityResult()
     data class Failed(val message: String) : DownloadIntegrityResult()
 }
@@ -304,10 +317,12 @@ object AppUpdateManager {
                     tempFile.copyTo(targetFile, overwrite = true)
                     tempFile.delete()
                 }
+                val compat = verifyApkSigningCompatibility(context, targetFile)
                 DownloadIntegrityResult.Verified(
                     file = targetFile,
                     actualSha256 = actualSha,
-                    expectedSha256 = expectedSha256?.lowercase()
+                    expectedSha256 = expectedSha256?.lowercase(),
+                    signingCompat = compat
                 )
             }
         } catch (e: Exception) {
@@ -316,8 +331,63 @@ object AppUpdateManager {
         }
     }
 
+    @Suppress("DEPRECATION")
+    fun verifyApkSigningCompatibility(context: Context, apkFile: File): SigningCompatibilityResult {
+        return runCatching {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val installedPkg = pm.getPackageInfo(context.packageName, flags)
+            val archivePkg = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+                ?: return SigningCompatibilityResult(false, null, null, "Could not parse downloaded APK archive.")
+
+            fun firstCertSha256(info: android.content.pm.PackageInfo): String? {
+                val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val sInfo = info.signingInfo ?: return null
+                    val signers = if (sInfo.hasMultipleSigners()) sInfo.apkContentsSigners else sInfo.signingCertificateHistory
+                    signers?.firstOrNull()?.toByteArray()
+                } else {
+                    info.signatures?.firstOrNull()?.toByteArray()
+                } ?: return null
+                val md = MessageDigest.getInstance("SHA-256")
+                return md.digest(sigBytes).joinToString("") { "%02x".format(it) }
+            }
+
+            val installedSha = firstCertSha256(installedPkg)
+            val archiveSha = firstCertSha256(archivePkg)
+            if (installedSha == null || archiveSha == null) {
+                return SigningCompatibilityResult(true, installedSha, archiveSha, "Signing certificate check unavailable; letting installer verify.")
+            }
+            val matches = installedSha.equals(archiveSha, ignoreCase = true)
+            if (matches) {
+                SigningCompatibilityResult(
+                    isCompatible = true,
+                    installedCertSha256 = installedSha,
+                    apkCertSha256 = archiveSha,
+                    statusMessage = "APK signing certificate matches installed build (${archiveSha.take(12)}...)."
+                )
+            } else {
+                SigningCompatibilityResult(
+                    isCompatible = false,
+                    installedCertSha256 = installedSha,
+                    apkCertSha256 = archiveSha,
+                    statusMessage = "Signing key mismatch (Installed ${installedSha.take(10)} vs APK ${archiveSha.take(10)}). Uninstall old app or configure permanent KEYSTORE_BASE64 in GitHub Secrets."
+                )
+            }
+        }.getOrElse {
+            SigningCompatibilityResult(true, null, null, "Signing check skipped: ${it.localizedMessage}")
+        }
+    }
+
     fun launchOfficialPackageInstaller(context: Context, apkFile: File): Result<Unit> {
         return runCatching {
+            val certCheck = verifyApkSigningCompatibility(context, apkFile)
+            if (!certCheck.isCompatible) {
+                error(certCheck.statusMessage)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
                 val permIntent = Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,

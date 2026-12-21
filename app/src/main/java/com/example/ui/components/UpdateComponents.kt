@@ -54,6 +54,8 @@ data class AppUpdateUiState(
     val verifiedSha256: String? = null,
     val shaStatusMessage: String? = null,
     val shaVerified: Boolean? = null,
+    val signingStatusMessage: String? = null,
+    val isSignatureCompatible: Boolean? = null,
     val errorMessage: String? = null
 )
 
@@ -255,6 +257,27 @@ fun GitHubReleaseUpdaterCard(
                     fontFamily = JetBrainsMonoFamily,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (state.shaVerified == true) SignalReady else SignalWarn
+                )
+            }
+        }
+
+        state.signingStatusMessage?.let { certMsg ->
+            Spacer(Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                androidx.compose.material3.Icon(
+                    imageVector = if (state.isSignatureCompatible != false) MeyIcons.Check else MeyIcons.KeyLock,
+                    contentDescription = null,
+                    tint = if (state.isSignatureCompatible != false) SignalReady else SignalDanger,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = certMsg,
+                    fontFamily = JetBrainsMonoFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (state.isSignatureCompatible != false) SignalReady else SignalDanger
                 )
             }
         }

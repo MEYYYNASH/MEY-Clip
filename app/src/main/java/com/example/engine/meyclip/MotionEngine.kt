@@ -1,6 +1,5 @@
 package com.example.engine.meyclip
 
-import android.graphics.Color
 import com.example.data.MoodPreset
 import kotlin.math.PI
 import kotlin.math.cos
@@ -66,11 +65,21 @@ object MotionEngine {
 
     fun lerpColor(c1: Int, c2: Int, t: Float): Int {
         val u = t.coerceIn(0f, 1f)
-        val a = (Color.alpha(c1) + (Color.alpha(c2) - Color.alpha(c1)) * u).toInt()
-        val r = (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * u).toInt()
-        val g = (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * u).toInt()
-        val b = (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * u).toInt()
-        return Color.argb(a, r, g, b)
+        val a1 = (c1 ushr 24) and 0xFF
+        val r1 = (c1 ushr 16) and 0xFF
+        val g1 = (c1 ushr 8) and 0xFF
+        val b1 = c1 and 0xFF
+
+        val a2 = (c2 ushr 24) and 0xFF
+        val r2 = (c2 ushr 16) and 0xFF
+        val g2 = (c2 ushr 8) and 0xFF
+        val b2 = c2 and 0xFF
+
+        val a = (a1 + (a2 - a1) * u).toInt().coerceIn(0, 255)
+        val r = (r1 + (r2 - r1) * u).toInt().coerceIn(0, 255)
+        val g = (g1 + (g2 - g1) * u).toInt().coerceIn(0, 255)
+        val b = (b1 + (b2 - b1) * u).toInt().coerceIn(0, 255)
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     data class MoodState(
